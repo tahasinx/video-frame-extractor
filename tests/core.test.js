@@ -2,14 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const Core = require('../assets/core.js');
 
-test('parseTime accepts seconds and clock formats, rejects the rest', () => {
-    assert.equal(Core.parseTime('83.5'), 83.5);
-    assert.equal(Core.parseTime(' 1:23.5 '), 83.5);
-    assert.equal(Core.parseTime('1:01:05'), 3665);
-    assert.equal(Core.parseTime('1:23,5'), 83.5);
-    for (const bad of ['', 'abc', '-1', '1:75', '1:2:3:4', '1e3']) assert.equal(Core.parseTime(bad), null, bad);
-});
-
 test('formatTime carries rounding into the next unit', () => {
     assert.equal(Core.formatTime(83.5), '1:23.50');
     assert.equal(Core.formatTime(59.999), '1:00.00');
@@ -41,4 +33,17 @@ test('names are safe, sortable and unique', () => {
 
 test('crc32 matches the standard check value', () => {
     assert.equal(Core.crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+});
+
+test('pickBest prefers sharp, varied frames and drops black or repeated ones', () => {
+    const make = (time, sharpness, level, extra = {}) => ({
+        time, sharpness, mean: 120, contrast: 40, signature: new Uint8Array(12).fill(level), ...extra,
+    });
+    const picks = Core.pickBest([
+        make(0, 900, 0, { mean: 2, contrast: 1 }), // black
+        make(1, 100, 50), make(2, 400, 50),        // same scene, second is sharper
+        make(3, 300, 150), make(4, 200, 230),
+    ], 10);
+    assert.deepEqual(picks.map((p) => p.time), [2, 3, 4]);
+    assert.equal(Core.pickBest([make(0, 0, 0, { mean: 2, contrast: 1 })], 5).length, 1);
 });

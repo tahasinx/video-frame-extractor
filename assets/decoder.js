@@ -29,30 +29,32 @@
     }
 
     async function load(video, url, signal) {
-        const message = 'This browser can’t read that video. Try an MP4 (H.264) or WebM file.';
-        const ready = once(video, 'loadeddata', { signal, timeout: LOAD_TIMEOUT, message });
+        const message = 'This browser can’t read that video. Try an MP4 or WebM file.';
+        const options = { signal, timeout: LOAD_TIMEOUT, message };
+        const ready = once(video, 'loadedmetadata', options);
         video.src = url;
         video.load();
         await ready;
-        if (!video.videoWidth) throw new Error('That file has no picture, only sound. Choose a video file.');
+        if (!video.videoWidth) throw new Error('That file has sound but no picture. Choose a video.');
 
         // Recordings made in a browser often omit their length. Seeking far
         // past the end makes the browser work it out.
         if (!Number.isFinite(video.duration)) {
-            const known = once(video, 'seeked', { signal, timeout: LOAD_TIMEOUT, message });
+            const known = once(video, 'seeked', options);
             video.currentTime = 1e7;
             await known;
             if (!Number.isFinite(video.duration)) {
-                throw new Error('This video has no readable length. Re-save it as an MP4 and try again.');
+                throw new Error('This video has no readable length. Save it again as an MP4 and retry.');
             }
-            await seek(video, 0, signal);
         }
+        // iOS holds back picture data until something asks for a frame.
+        await seek(video, 0, signal, message);
     }
 
-    async function seek(video, time, signal) {
+    async function seek(video, time, signal, message = 'A frame could not be read.') {
         const target = Math.max(0, Math.min(time + NUDGE, video.duration - NUDGE));
         const done = once(video, 'seeked', {
-            signal, timeout: SEEK_TIMEOUT, message: 'A frame could not be read.',
+            signal, timeout: SEEK_TIMEOUT, message,
         });
         const shown = presented(video);
         video.currentTime = target;
@@ -146,25 +148,68 @@
         };
     }
 
+    /** Rates a frame for sharpness and exposure on a small copy; saves nothing. */
+    function createMeter() {
+        const W = 160;
+        const canvas = document.createElement('canvas');
+        const tiny = document.createElement('canvas');
+        tiny.width = tiny.height = 8;
+        const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+        const tinyCtx = tiny.getContext('2d', { alpha: false, willReadFrequently: true });
+
+        return async function measure(video) {
+            const H = Math.max(3, Math.round(W * video.videoHeight / video.videoWidth));
+            if (canvas.height !== H || canvas.width !== W) { canvas.width = W; canvas.height = H; }
+            ctx.drawImage(video, 0, 0, W, H);
+            tinyCtx.drawImage(canvas, 0, 0, 8, 8);
+            const rgba = ctx.getImageData(0, 0, W, H).data;
+            const luma = new Float32Array(W * H);
+            let sum = 0;
+            let squares = 0;
+            for (let i = 0; i < luma.length; i++) {
+                const y = 0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2];
+                luma[i] = y;
+                sum += y;
+                squares += y * y;
+            }
+            const mean = sum / luma.length;
+            // Mean squared Laplacian: high when edges are crisp, low when blurred.
+            let edges = 0;
+            for (let y = 1; y < H - 1; y++) {
+                for (let x = 1; x < W - 1; x++) {
+                    const i = y * W + x;
+                    edges += (4 * luma[i] - luma[i - 1] - luma[i + 1] - luma[i - W] - luma[i + W]) ** 2;
+                }
+            }
+            return {
+                mean,
+                contrast: Math.sqrt(Math.max(0, squares / luma.length - mean * mean)),
+                sharpness: edges / ((W - 2) * (H - 2)),
+                signature: tinyCtx.getImageData(0, 0, 8, 8).data.filter((_, i) => i % 4 !== 3),
+            };
+        };
+    }
+
     /**
-     * Reads frames at `times` with several decoders at once and hands them to
-     * `onFrame(index, frame | null)` in time order. null means unreadable.
+     * Visits `times` with several decoders at once and hands each result of
+     * `createReader()(video)` to `onFrame(index, result | null)` in time order.
+     * null means unreadable.
      */
-    async function extract({ url, times, output, signal, lanes, onFrame }) {
+    async function visit({ url, times, createReader, signal, lanes, onFrame }) {
         const waiting = new Map();
         let next = 0;
         let emitted = 0;
 
         async function lane() {
             const video = await open(url, signal);
-            const capture = createCapturer(output);
+            const read = createReader();
             try {
                 while (next < times.length) {
                     const index = next++;
                     let frame = null;
                     try {
                         await seek(video, times[index], signal);
-                        frame = await capture(video);
+                        frame = await read(video);
                     } catch (error) {
                         if (error.name === 'AbortError') throw error;
                     }
@@ -188,5 +233,5 @@
         if (emitted < times.length) throw results.find((r) => r.status === 'rejected').reason;
     }
 
-    window.FrameDecoder = { seek, settle, open, dispose, createCapturer, extract };
+    window.FrameDecoder = { seek, settle, open, dispose, createCapturer, createMeter, visit };
 })();

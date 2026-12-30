@@ -1,47 +1,44 @@
 # Video Frame Extractor
 
-Pull still images from a video in your browser. Nothing is uploaded: the page's Content Security Policy blocks all outgoing requests.
+A camera for your videos. Slide to a moment, tap the shutter, keep the photo.
+
+Everything happens in your browser. The page's Content Security Policy blocks it from sending anything out, so a video cannot be uploaded.
 
 ## Use it
 
-Open `index.html`. There is nothing to install or build.
+Open `index.html`, or host the folder anywhere over HTTPS (GitHub Pages works) to install it on a phone and use it offline. There is nothing to build.
 
-1. Drop a video anywhere on the page, or choose one.
-2. Drag the yellow handles, or type times such as `1:23.5`, to set the range.
-3. Choose how many frames to take: per second, seconds apart, or a total. Yellow ticks on the timeline show where each frame will come from.
-4. Extract, then download all the frames or only the ones you select. Several frames download as one ZIP.
-
-**Save this frame** takes a single still at the current time.
-
-## Features
-
-- JPG, PNG or WebP, at original size, 1080p, 720p or 480p
-- Skips near-identical frames, which suits slides and screen recordings
-- Stop at any time and keep the frames already extracted
-- Viewer with actual size, copy, download and select
-- Handles recordings with no stored length, such as those made with MediaRecorder
-- Remembers your settings, follows light or dark mode, works on phones and by keyboard
-
-| Key | Action |
+| Mode | What the shutter does |
 | --- | --- |
-| Space | Play or pause |
-| Left, Right | Move 1/30 second (with Shift, 1 second) |
-| I, O | Set the start or end to the current time |
-| S | Save this frame |
-| Shift + click a checkbox | Select a run of frames |
+| Photo | Takes the frame you are looking at |
+| Burst | Takes 5 to 30 photos across one second |
+| Best shots | Checks the range and keeps the sharpest, most varied frames |
+| Interval | Takes a photo every 0.1 to 30 seconds, or any gap you set |
+
+- Drag the strip to move through the video, or drag the picture to go frame by frame. Tap the picture to play.
+- In Best shots and Interval, drag the pink handles to set the range.
+- Tap the shutter again during a run to stop. Photos already taken are kept.
+- Photos collect in the roll, across several videos if you like. Hold one to select, swipe to browse, then share or save. Several photos save as one ZIP.
+- Photo settings: JPG, PNG or WebP, size and quality.
+
+Keyboard: Space plays, arrow keys step a frame (a second with Shift), Enter takes a photo.
 
 ## Limits
 
 - Opens whatever your browser can play. MP4 (H.264) and WebM are the safest choices.
-- Up to 5,000 frames per run, and 4 GB per ZIP.
+- One frame step is 1/30 second, whatever the video's frame rate.
+- Up to 5,000 photos per run, and 4 GB per ZIP.
+- Photos live in memory. Save them before closing the page.
 
 ## Code
 
 | File | Contents |
 | --- | --- |
-| `assets/core.js` | Time parsing, sampling, file names, ZIP writer. No DOM. |
-| `assets/decoder.js` | Loading, seeking and capturing with off-screen video elements |
+| `assets/core.js` | Sampling, best-shot choice, file names, ZIP writer. No DOM. |
+| `assets/decoder.js` | Seeking, capturing and rating frames with off-screen video elements |
+| `assets/aperture.js` | The animated iris |
 | `assets/script.js` | Interface |
+| `sw.js`, `manifest.webmanifest` | Install and offline support |
 | `tests/` | Unit tests for `core.js`. Run `node --test` |
 
-Plain HTML, CSS and JavaScript with no dependencies. The Archivo font is bundled under the SIL Open Font License (`assets/fonts/OFL.txt`).
+Plain HTML, CSS and JavaScript with no dependencies. The Gabarito font is bundled under the SIL Open Font License (`assets/fonts/OFL.txt`).

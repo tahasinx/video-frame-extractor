@@ -2,158 +2,163 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <!-- Blocks every outgoing request, so the page cannot upload a video. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; font-src 'self' file:; img-src 'self' file: blob: data:; media-src blob:; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Blocks the page from sending anything out, so it cannot upload a video. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; font-src 'self' file:; img-src 'self' file: blob: data:; media-src blob:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Video Frame Extractor</title>
-  <meta name="description" content="Pull still images from a video in your browser. Nothing is uploaded.">
-  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="A camera for your videos. Slide to a moment, tap the shutter, keep the photo. Nothing is uploaded.">
+  <meta name="theme-color" content="#ff5c8a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" href="assets/icon.svg">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
   <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
 
-  <header class="bar">
-    <h1>Video Frame Extractor</h1>
-    <p class="bar-note" id="privacyNote">Your video stays on this device</p>
-    <div class="bar-file" id="fileInfo" hidden>
-      <span id="fileName" class="file-name"></span>
-      <span id="fileMeta" class="file-meta"></span>
-      <button type="button" class="btn" id="changeBtn">Change video</button>
+  <svg class="defs" aria-hidden="true">
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path class="solid" d="M8 5l11 7-11 7z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.5"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3.5M7.5 8L12 3.5 16.5 8M5 12v8h14v-8"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3.5V15M7.5 10.5L12 15l4.5-4.5M5 20h14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM15 9V4H4v11h5"/></symbol>
+    <symbol id="i-delete" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13"/></symbol>
+    <symbol id="i-jump" viewBox="0 0 24 24"><path d="M4 7h16v10H4zM12 3v18"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 5v14M16 5v14M4 12h4M16 12h4"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5v5h4l5 4v-13l-5 4zM16.5 9a4 4 0 010 6"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5v5h4l5 4v-13l-5 4zM17 9.5l4 5M21 9.5l-4 5"/></symbol>
+  </svg>
+
+  <input type="file" id="videoInput" accept="video/*,.mkv,.mov,.m4v" class="sr" tabindex="-1" aria-hidden="true">
+
+  <main id="home" class="home">
+    <div class="home-text">
+      <h1>There’s a great photo hiding in your video</h1>
+      <p>Slide to the moment, tap the shutter, keep the shot. Your video never leaves this device.</p>
+      <button type="button" class="pill" id="chooseBtn">Choose a video</button>
+      <button type="button" class="link" id="installBtn" hidden>Install as an app</button>
     </div>
-  </header>
-
-  <main>
-    <p id="notice" class="notice" role="alert" hidden></p>
-    <input type="file" id="videoInput" accept="video/*,.mkv,.mov,.m4v" class="visually-hidden" tabindex="-1" aria-label="Video file">
-
-    <section id="empty" class="empty">
-      <div class="film">
-        <div class="film-gate">
-          <h2>Drop a video to pull stills from it</h2>
-          <button type="button" class="btn btn-primary" id="chooseBtn">Choose video</button>
-          <p>MP4, WebM, MOV and anything else your browser can play</p>
-        </div>
-      </div>
-    </section>
-
-    <div id="workspace" class="workspace" hidden>
-      <section class="viewer" aria-label="Preview">
-        <video id="video" playsinline preload="auto"></video>
-        <div class="transport">
-          <button type="button" class="btn" id="playBtn">Play</button>
-          <button type="button" class="btn" id="muteBtn" aria-pressed="false">Mute</button>
-          <span class="clock"><span id="now">0:00.00</span> of <span id="total">0:00.00</span></span>
-          <button type="button" class="btn" id="grabBtn">Save this frame</button>
-        </div>
-      </section>
-
-      <section class="timeline" aria-label="Timeline">
-        <div class="strip" id="strip">
-          <canvas id="stripThumbs" class="strip-thumbs"></canvas>
-          <canvas id="stripTicks" class="strip-ticks"></canvas>
-          <div class="shade shade-left"></div>
-          <div class="shade shade-right"></div>
-          <div class="playhead"></div>
-          <div class="handle handle-start" id="handleStart" role="slider" tabindex="0" aria-label="Start of range" aria-valuemin="0"></div>
-          <div class="handle handle-end" id="handleEnd" role="slider" tabindex="0" aria-label="End of range" aria-valuemin="0"></div>
-        </div>
-        <div class="range">
-          <label for="startTime">Start</label>
-          <input type="text" id="startTime" inputmode="text" autocomplete="off" spellcheck="false" aria-describedby="rangeError">
-          <button type="button" class="btn btn-quiet" id="startHere">Use current time</button>
-          <span class="range-gap"></span>
-          <label for="endTime">End</label>
-          <input type="text" id="endTime" inputmode="text" autocomplete="off" spellcheck="false" aria-describedby="rangeError">
-          <button type="button" class="btn btn-quiet" id="endHere">Use current time</button>
-          <button type="button" class="btn btn-quiet" id="resetRange">Use whole video</button>
-        </div>
-        <p id="rangeError" class="field-error" role="alert"></p>
-      </section>
-
-      <form id="settings" class="settings" novalidate>
-        <fieldset id="settingsFields">
-          <legend class="visually-hidden">Frame settings</legend>
-          <div class="field">
-            <label for="amount">Take</label>
-            <div class="joined">
-              <input type="number" id="amount" min="0.01" step="any" inputmode="decimal">
-              <select id="mode" aria-label="How to count frames">
-                <option value="fps">frames per second</option>
-                <option value="interval">seconds between frames</option>
-                <option value="count">frames in total</option>
-              </select>
-            </div>
-          </div>
-          <div class="field-row">
-            <div class="field">
-              <label for="format">Format</label>
-              <select id="format">
-                <option value="jpg">JPG</option>
-                <option value="png">PNG (lossless)</option>
-                <option value="webp">WebP</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="size">Size</label>
-              <select id="size">
-                <option value="0">Original</option>
-                <option value="1080">1080p</option>
-                <option value="720">720p</option>
-                <option value="480">480p</option>
-              </select>
-            </div>
-          </div>
-          <div class="field" id="qualityField">
-            <label for="quality">Quality <output id="qualityOut" for="quality"></output></label>
-            <input type="range" id="quality" min="40" max="100" step="1">
-          </div>
-          <label class="check"><input type="checkbox" id="dedupe"> Skip near-identical frames</label>
-        </fieldset>
-        <p id="summary" class="summary" aria-live="polite"></p>
-        <button type="submit" class="btn btn-primary btn-wide" id="extractBtn">Extract frames</button>
-        <div id="progress" class="progress" hidden>
-          <progress id="progressBar" aria-label="Extraction progress" max="1" value="0"></progress>
-          <div class="progress-row">
-            <span id="progressText"></span>
-            <button type="button" class="btn" id="stopBtn">Stop</button>
-          </div>
-        </div>
-      </form>
-
-      <section id="results" class="results" aria-label="Frames" hidden>
-        <div class="results-bar">
-          <h2 id="resultsTitle"></h2>
-          <button type="button" class="btn" id="selectAllBtn">Select all</button>
-          <button type="button" class="btn" id="clearBtn">Clear frames</button>
-          <button type="button" class="btn btn-primary" id="downloadBtn"></button>
-        </div>
-        <ul id="frames" class="frames"></ul>
-      </section>
-    </div>
-    <p id="status" class="visually-hidden" role="status"></p>
+    <svg id="homeAperture" class="home-aperture" viewBox="-1 -1 2 2" aria-hidden="true"></svg>
   </main>
 
-  <div id="dropCover" class="drop-cover" hidden><p>Drop to open this video</p></div>
+  <main id="app" class="app" hidden>
+    <canvas id="ambient" class="ambient" width="16" height="16" aria-hidden="true"></canvas>
 
-  <dialog id="lightbox" class="lightbox" aria-label="Frame viewer">
-    <div class="lightbox-bar">
-      <span id="lbTitle"></span>
-      <button type="button" class="btn" id="lbSelect" aria-pressed="false">Select</button>
-      <button type="button" class="btn" id="lbZoom" aria-pressed="false">Actual size</button>
-      <button type="button" class="btn" id="lbCopy">Copy</button>
-      <button type="button" class="btn" id="lbDownload">Download</button>
-      <button type="button" class="btn" id="lbClose">Close</button>
+    <div class="camera">
+      <header class="top">
+        <button type="button" class="chip" id="changeBtn"><svg><use href="#i-film"/></svg><span id="fileName"></span></button>
+        <button type="button" class="round" id="muteBtn" aria-label="Sound" aria-pressed="true"><svg><use href="#i-sound"/></svg></button>
+        <button type="button" class="chip" id="settingsBtn" aria-haspopup="dialog"><span class="sr">Photo settings: </span><span id="settingsLabel"></span></button>
+      </header>
+
+      <div class="stage" id="stage">
+        <video id="video" playsinline preload="auto" aria-label="Your video"></video>
+        <div class="flash" id="flash"></div>
+      </div>
+
+      <div class="controls">
+        <div class="clock">
+          <button type="button" class="round" id="stepBack" aria-label="Back one frame"><svg><use href="#i-back"/></svg></button>
+          <output id="now">0:00.00</output>
+          <button type="button" class="round" id="stepNext" aria-label="Forward one frame"><svg><use href="#i-next"/></svg></button>
+        </div>
+
+        <div class="strip" id="strip">
+          <canvas id="stripThumbs"></canvas>
+          <div class="shade shade-left"></div>
+          <div class="shade shade-right"></div>
+          <div class="handle handle-start" id="handleStart" role="slider" tabindex="0" aria-label="Start of range" aria-valuemin="0"></div>
+          <div class="handle handle-end" id="handleEnd" role="slider" tabindex="0" aria-label="End of range" aria-valuemin="0"></div>
+          <div class="playhead" id="playhead" role="slider" tabindex="0" aria-label="Moment" aria-valuemin="0"></div>
+        </div>
+
+        <p class="hint" id="hint" aria-live="polite"></p>
+        <div class="options" id="options" role="radiogroup" aria-label="How many"></div>
+        <div class="modes" id="modes" role="radiogroup" aria-label="Mode">
+          <label><input type="radio" name="mode" value="photo"><span>Photo</span></label>
+          <label><input type="radio" name="mode" value="burst"><span>Burst</span></label>
+          <label><input type="radio" name="mode" value="best"><span>Best shots</span></label>
+          <label><input type="radio" name="mode" value="interval"><span>Interval</span></label>
+        </div>
+
+        <div class="shutter-row">
+          <button type="button" class="roll-btn" id="rollBtn" aria-label="Your photos, none yet"><img id="rollThumb" alt="" hidden><b id="rollCount" hidden></b></button>
+          <button type="button" class="shutter" id="shutter" aria-label="Take photo">
+            <svg id="shutterAperture" viewBox="-1 -1 2 2" aria-hidden="true"></svg>
+            <svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" pathLength="1"/></svg>
+            <i class="stop"></i>
+          </button>
+          <button type="button" class="round round-big" id="playBtn" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+        </div>
+      </div>
     </div>
-    <div class="lightbox-stage" id="lbStage" tabindex="-1"><img id="lbImage" alt=""></div>
-    <div class="lightbox-nav">
-      <button type="button" class="btn" id="lbPrev">Previous</button>
-      <button type="button" class="btn" id="lbNext">Next</button>
-    </div>
+
+    <section id="roll" class="roll" aria-label="Your photos">
+      <header class="roll-top">
+        <button type="button" class="round" id="rollClose" aria-label="Back to camera"><svg><use href="#i-down"/></svg></button>
+        <h2 id="rollTitle">No photos yet</h2>
+        <button type="button" class="chip" id="selectBtn" aria-pressed="false">Select</button>
+      </header>
+      <p class="roll-empty" id="rollEmpty">Photos you take land here.</p>
+      <ul id="grid" class="grid"></ul>
+      <footer class="roll-actions" id="rollActions" hidden>
+        <button type="button" class="chip" id="deleteBtn"><svg><use href="#i-delete"/></svg><span>Delete</span></button>
+        <button type="button" class="chip" id="shareBtn"><svg><use href="#i-share"/></svg><span>Share</span></button>
+        <button type="button" class="pill" id="saveBtn">Save all</button>
+      </footer>
+    </section>
+  </main>
+
+  <dialog id="viewer" class="viewer" aria-label="Photo">
+    <header class="viewer-top">
+      <button type="button" class="round" id="viewerClose" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+      <p id="viewerInfo"></p>
+      <button type="button" class="chip" id="zoomBtn" aria-pressed="false">Zoom</button>
+    </header>
+    <div class="pager" id="pager"><div class="track" id="track"><div><img alt=""></div><div><img alt=""></div><div><img alt=""></div></div></div>
+    <button type="button" class="round side side-prev" id="viewerPrev" aria-label="Previous photo"><svg><use href="#i-back"/></svg></button>
+    <button type="button" class="round side side-next" id="viewerNext" aria-label="Next photo"><svg><use href="#i-next"/></svg></button>
+    <footer class="viewer-actions">
+      <button type="button" data-do="share"><svg><use href="#i-share"/></svg>Share</button>
+      <button type="button" data-do="save"><svg><use href="#i-save"/></svg>Save</button>
+      <button type="button" data-do="copy"><svg><use href="#i-copy"/></svg>Copy</button>
+      <button type="button" data-do="jump"><svg><use href="#i-jump"/></svg>Find in video</button>
+      <button type="button" data-do="delete"><svg><use href="#i-delete"/></svg>Delete</button>
+    </footer>
   </dialog>
+
+  <dialog id="sheet" class="sheet" aria-labelledby="sheetTitle">
+    <form id="settings" novalidate>
+      <div class="grab" id="grab"><i></i><h2 id="sheetTitle">Photo settings</h2></div>
+      <fieldset><legend>Format</legend><div class="seg">
+        <label><input type="radio" name="format" value="jpg"><span>JPG</span></label>
+        <label><input type="radio" name="format" value="png"><span>PNG</span></label>
+        <label id="webpOption"><input type="radio" name="format" value="webp"><span>WebP</span></label>
+      </div></fieldset>
+      <fieldset><legend>Size</legend><div class="seg">
+        <label><input type="radio" name="size" value="0"><span>Full</span></label>
+        <label><input type="radio" name="size" value="1080"><span>1080p</span></label>
+        <label><input type="radio" name="size" value="720"><span>720p</span></label>
+        <label><input type="radio" name="size" value="480"><span>480p</span></label>
+      </div></fieldset>
+      <div class="row" id="qualityRow"><label for="quality">Quality</label><input type="range" id="quality" min="40" max="100"><output id="qualityOut"></output></div>
+      <div class="row"><label for="every">Interval: seconds between photos</label><input type="number" id="every" min="0.02" step="any" inputmode="decimal"></div>
+      <label class="row"><span>Interval: skip look-alike photos</span><input type="checkbox" class="switch" id="dedupe" role="switch"></label>
+      <button type="submit" class="pill">Done</button>
+    </form>
+  </dialog>
+
+  <svg id="iris" class="iris" viewBox="-1 -1 2 2" preserveAspectRatio="xMidYMid slice" aria-hidden="true" hidden></svg>
+  <div id="toast" class="toast" role="status"><span></span><button type="button" hidden></button></div>
+  <div id="dropCover" class="drop-cover" hidden>Drop it</div>
 
   <script src="assets/core.js"></script>
   <script src="assets/decoder.js"></script>
+  <script src="assets/aperture.js"></script>
   <script src="assets/script.js"></script>
 </body>
 </html>

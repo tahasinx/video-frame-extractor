@@ -7,16 +7,8 @@
     'use strict';
 
     const MAX_FRAMES = 5000;
+    const LOOKALIKE = 2; // mean difference, 0-255
     const EPS = 1e-6;
-
-    /** "83.5", "1:23.5" or "0:01:23.5" -> seconds. Returns null when not a time. */
-    function parseTime(text) {
-        const s = String(text).trim();
-        if (!/^\d+(:\d{1,2}){0,2}([.,]\d*)?$/.test(s)) return null;
-        const parts = s.replace(',', '.').split(':').map(Number);
-        if (parts.slice(1).some((p) => p >= 60)) return null;
-        return parts.reduce((total, p) => total * 60 + p, 0);
-    }
 
     /** 83.5 -> "1:23.50" */
     function formatTime(seconds, decimals = 2) {
@@ -58,6 +50,32 @@
         let sum = 0;
         for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
         return sum / a.length;
+    }
+
+    /**
+     * Chooses up to `n` candidates that are sharp and unlike each other.
+     * Each candidate: { time, sharpness, mean, contrast, signature }.
+     */
+    function pickBest(candidates, n) {
+        const usable = candidates.filter((c) => c.contrast > 6 && c.mean > 14 && c.mean < 244);
+        const pool = (usable.length ? usable : candidates).map((c) => ({ c, apart: Infinity }));
+        const sharpest = Math.max(1e-9, ...pool.map((p) => p.c.sharpness));
+        const picked = [];
+        while (picked.length < n && pool.length) {
+            let best = -1;
+            let bestValue = -1;
+            pool.forEach((p, i) => {
+                const value = 0.6 * Math.min(p.apart / 40, 1) + 0.4 * Math.sqrt(p.c.sharpness / sharpest);
+                if (value > bestValue) { best = i; bestValue = value; }
+            });
+            const [{ c }] = pool.splice(best, 1);
+            picked.push(c);
+            for (let i = pool.length - 1; i >= 0; i--) {
+                pool[i].apart = Math.min(pool[i].apart, difference(pool[i].c.signature, c.signature));
+                if (pool[i].apart < LOOKALIKE) pool.splice(i, 1);
+            }
+        }
+        return picked.sort((a, b) => a.time - b.time);
     }
 
     /** "My clip.mp4", 83.5, "jpg" -> "My clip_00-01-23.500.jpg"; sorts by time. */
@@ -153,7 +171,7 @@
     }
 
     return {
-        MAX_FRAMES, parseTime, formatTime, sampleCount, sampleTimes,
+        MAX_FRAMES, LOOKALIKE, pickBest, formatTime, sampleCount, sampleTimes,
         difference, frameName, uniqueNames, crc32, buildZip,
     };
 });
