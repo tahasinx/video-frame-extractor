@@ -1,7 +1,7 @@
 {
-  "name": "Video Frame Extractor",
-  "short_name": "Frames",
-  "description": "A camera for your videos. Nothing is uploaded.",
+  "name": "Framecatcher",
+  "short_name": "Framecatcher",
+  "description": "Catch great photos from any video. Nothing is uploaded.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

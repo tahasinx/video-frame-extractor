@@ -9,7 +9,7 @@
     const TYPES = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
     const FRAME = 1 / 30;           // size of one step
     const PIXELS_PER_FRAME = 9;     // when dragging across the picture
-    const STORE_KEY = 'frame-camera';
+    const STORE_KEY = 'framecatcher';
     const HOLE = 0.5;               // resting size of the shutter's aperture
     const BLADES = ['#ff5c8a', '#ff86a8', '#ff6f98', '#ffa3bd', '#ff7ba1', '#ff94b2'];
     const touch = matchMedia('(pointer: coarse)');
@@ -22,15 +22,20 @@
     const stage = $('stage');
 
     const state = {
-        mode: 'photo', burst: 10, best: 12, every: 1,
+        mode: 'photo', preset: 'best:12',
         format: 'jpg', size: 0, quality: 92, dedupe: true,
     };
-    const CHOICES = {
-        burst: [[5, '5 photos'], [10, '10 photos'], [20, '20 photos'], [30, '30 photos']],
-        best: [[6, '6 photos'], [12, '12 photos'], [24, '24 photos'], [48, '48 photos']],
-        every: [[0.1, '0.1 sec'], [0.2, '0.2 sec'], [0.5, '0.5 sec'], [1, '1 sec'], [2, '2 sec'], [5, '5 sec'], [10, '10 sec'], [30, '30 sec']],
+    const PRESETS = [
+        ['best:6', '6 best'], ['best:12', '12 best'], ['best:24', '24 best'],
+        ['interval:1', 'Every second'], ['interval:2', 'Every 2 sec'], ['interval:5', 'Every 5 sec'], ['interval:10', 'Every 10 sec'],
+        ['burst:10', 'Burst of 10'],
+    ];
+    /** What the shutter will do: ["photo"], or a preset split into kind and number. */
+    const job = () => {
+        if (state.mode === 'photo') return ['photo', 1];
+        const [kind, value] = state.preset.split(':');
+        return [kind, Number(value)];
     };
-    const optionKey = () => ({ burst: 'burst', best: 'best', interval: 'every' }[state.mode]);
 
     /** @type {{file: File, url: string, duration: number, start: number, end: number, order: number} | null} */
     let clip = null;
@@ -89,10 +94,8 @@
         leaving = false;
         layers.pop()?.();
     });
-    for (const id of ['viewer', 'sheet']) {
-        $(id).addEventListener('cancel', (e) => { e.preventDefault(); goBack(); });
-        $(id).addEventListener('click', (e) => { if (e.target === $(id)) goBack(); });
-    }
+    $('sheet').addEventListener('cancel', (e) => { e.preventDefault(); goBack(); });
+    $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) goBack(); });
     function closeDialog(dialog) {
         if (dialog.contains($('toast'))) document.body.append($('toast'));
         dialog.close();
@@ -131,30 +134,56 @@
         if (clip) URL.revokeObjectURL(clip.url);
         clip = { file, url, duration: probe.duration, start: 0, end: probe.duration, order: ++clipCount };
         $('fileName').textContent = file.name;
-        $('changeBtn').title = 'Open another video';
+        $('continueBtn').textContent = `Go back to ${file.name}`;
+        $('continueBtn').hidden = false;
 
+        await enterCamera(() => {
+            video.src = url;
+            video.addEventListener('loadedmetadata', () => scrub(0), { once: true });
+            paintAmbient(probe);
+            setView(1);
+            setRange(0, clip.duration);
+            updateOptions();
+            drawThumbs(probe, job.signal);
+        });
+    }
+
+    /* ---------- Home and camera ---------- */
+
+    const setTheme = (color) => { document.querySelector('meta[name="theme-color"]').content = color; };
+
+    async function enterCamera(prepare = () => {}) {
         $('iris').hidden = false;
         await iris.to(0);
-        $('home').hidden = true;
-        app.hidden = false;
-        document.querySelector('meta[name="theme-color"]').content = '#1b1418';
-        video.src = url;
-        video.addEventListener('loadedmetadata', () => scrub(0), { once: true });
-        paintAmbient(probe);
-        setRange(0, clip.duration);
-        updateOptions();
-        drawThumbs(probe, job.signal);
+        if (app.hidden) {
+            $('home').hidden = true;
+            app.hidden = false;
+            setTheme('#1b1418');
+            pushLayer(goHome);
+        }
+        prepare();
         await iris.to(1.8, 700);
         $('iris').hidden = true;
     }
+
+    function goHome() {
+        run?.abort();
+        video.pause();
+        app.hidden = true;
+        $('home').hidden = false;
+        setTheme('#ff5c8a');
+        homeAperture.to(0);
+        homeAperture.to(0.42, 500);
+    }
+    $('backBtn').addEventListener('click', goBack);
+    $('continueBtn').addEventListener('click', () => enterCamera());
 
     const choose = () => $('videoInput').click();
     $('videoInput').addEventListener('change', (e) => {
         openFile(e.target.files[0]);
         e.target.value = ''; // lets the same file be chosen again
     });
-    $('home').addEventListener('click', (e) => { if (e.target !== $('installBtn')) choose(); });
-    $('changeBtn').addEventListener('click', choose);
+    $('home').addEventListener('click', (e) => { if (![$('installBtn'), $('continueBtn')].includes(e.target)) choose(); });
 
     let dragDepth = 0;
     const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
@@ -230,12 +259,12 @@
     }
     video.addEventListener('play', () => {
         setIcon($('playBtn'), 'pause');
-        $('playBtn').setAttribute('aria-label', 'Pause');
+        $('playBtn').setAttribute('aria-label', $('playLabel').textContent = 'Pause');
         requestAnimationFrame(follow);
     });
     video.addEventListener('pause', () => {
         setIcon($('playBtn'), 'play');
-        $('playBtn').setAttribute('aria-label', 'Play');
+        $('playBtn').setAttribute('aria-label', $('playLabel').textContent = 'Play');
         if (!video.seeking && clip) { position = Math.min(video.currentTime, clip.duration); showPosition(); }
     });
     $('playBtn').addEventListener('click', togglePlay);
@@ -275,17 +304,75 @@
         element.addEventListener('pointercancel', finish);
     }
 
-    // Drag across the picture for single frames; tap it to play.
-    let grabbedAt = 0;
+    // Zoom is for looking closer; photos always keep the whole picture.
+    const view = { z: 1, x: 0, y: 0 };
+    /** Zooms to z, keeping the point (px, py) from the stage's centre where it is. */
+    function setView(z, px = 0, py = 0) {
+        const next = Math.max(1, Math.min(8, z));
+        const k = next / view.z;
+        moveView(next, px - (px - view.x) * k, py - (py - view.y) * k);
+    }
+    function moveView(z, x, y) {
+        const limitX = stage.clientWidth * (z - 1) / 2;
+        const limitY = stage.clientHeight * (z - 1) / 2;
+        view.z = z;
+        view.x = Math.max(-limitX, Math.min(limitX, x));
+        view.y = Math.max(-limitY, Math.min(limitY, y));
+        video.style.transform = z === 1 ? '' : `translate(${view.x}px, ${view.y}px) scale(${z})`;
+        $('zoomReset').textContent = `${Math.round(z * 100)}%`;
+        $('zoomOut').disabled = z <= 1;
+        $('zoomIn').disabled = z >= 8;
+        updateHint();
+    }
+    $('zoomIn').addEventListener('click', () => setView(view.z * 1.5));
+    $('zoomOut').addEventListener('click', () => setView(view.z / 1.5));
+    $('zoomReset').addEventListener('click', () => setView(1));
+    $('zoom').addEventListener('pointerdown', (e) => e.stopPropagation());
+    const fromCentre = (x, y) => {
+        const box = stage.getBoundingClientRect();
+        return [x - box.left - box.width / 2, y - box.top - box.height / 2];
+    };
+    stage.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        setView(view.z * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), ...fromCentre(e.clientX, e.clientY));
+    }, { passive: false });
+
+    // Two fingers pinch. One finger pans when zoomed in, otherwise steps frames; a tap plays.
+    const fingers = new Map();
+    let pinch = null;
+    let pinched = false;
+    const spread = () => {
+        const [a, b] = [...fingers.values()];
+        return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    };
+    stage.addEventListener('pointerdown', (e) => {
+        if (e.isPrimary) { fingers.clear(); pinched = false; }
+        fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (fingers.size === 2) { pinched = true; pinch = spread(); }
+    }, true);
+    stage.addEventListener('pointermove', (e) => {
+        if (!fingers.has(e.pointerId)) return;
+        fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (fingers.size !== 2) return;
+        const now = spread();
+        setView(view.z * now.d / pinch.d, ...fromCentre(now.x, now.y));
+        moveView(view.z, view.x + now.x - pinch.x, view.y + now.y - pinch.y);
+        pinch = now;
+    });
+    for (const type of ['pointerup', 'pointercancel']) stage.addEventListener(type, (e) => fingers.delete(e.pointerId));
+
+    let grabbed = null;
     draggable(stage, {
-        start() { grabbedAt = position; },
-        move(e, dx) {
+        start() { grabbed = { time: position, x: view.x, y: view.y }; },
+        move(e, dx, dy) {
+            if (pinched) return;
+            if (view.z > 1) return moveView(view.z, grabbed.x + dx, grabbed.y + dy);
             if (run) return;
             video.pause();
-            const next = grabbedAt + Math.round(dx / PIXELS_PER_FRAME) * FRAME;
+            const next = grabbed.time + Math.round(dx / PIXELS_PER_FRAME) * FRAME;
             if (Math.abs(next - position) > 1e-6) scrub(next);
         },
-        end(e, { moved }) { if (!moved && !run && e.type === 'pointerup') togglePlay(); },
+        end(e, { moved }) { if (!moved && !pinched && !run && e.type === 'pointerup') togglePlay(); },
     });
 
     function timeAt(e) {
@@ -371,67 +458,72 @@
 
     function plan() {
         const { duration, start, end } = clip;
-        if (state.mode === 'burst') {
+        const [kind, value] = job();
+        if (kind === 'burst') {
             const from = Math.min(position, Math.max(0, duration - 1));
-            return { mode: 'count', value: state.burst, start: from, end: Math.min(from + 1, duration), duration };
+            return { mode: 'count', value, start: from, end: Math.min(from + 1, duration), duration };
         }
-        if (state.mode === 'interval') return { mode: 'interval', value: state.every, start, end, duration };
+        if (kind === 'interval') return { mode: 'interval', value, start, end, duration };
         // Candidates to judge: at least 4 a photo, at most 10 a second.
-        const looks = Math.min(240, Math.max(state.best * 4, 40), Math.ceil((end - start) * 10) + 1);
+        const looks = Math.min(240, Math.max(value * 4, 40), Math.ceil((end - start) * 10) + 1);
         return { mode: 'count', value: looks, start, end, duration };
     }
 
     function updateHint() {
         if (!clip || run) return;
-        const { mode } = state;
+        const [kind, value] = job();
         const whole = clip.start === 0 && clip.end === clip.duration;
-        const where = whole ? 'the whole video' : `${Core.formatTime(clip.start, 1)} to ${Core.formatTime(clip.end, 1)}`;
-        let text;
-        let error = false;
-        if (mode === 'photo') text = photos.length ? 'Drag the picture to move frame by frame' : 'Slide to a moment, then tap the shutter';
-        else if (mode === 'burst') text = 'Quick shots across one second from here';
-        else if (mode === 'best') text = `Sharp, varied shots from ${where}`;
-        else {
-            const count = Core.sampleCount(plan());
-            error = !count || count > Core.MAX_FRAMES;
-            text = !count ? 'Set the interval to more than 0 seconds'
-                : error ? `${plural(count)} is over the ${Core.MAX_FRAMES.toLocaleString()} limit`
-                    : `${plural(count)} from ${where}`;
+        const count = kind === 'interval' ? Core.sampleCount(plan()) : value;
+        const error = count > Core.MAX_FRAMES;
+        let text = whole ? 'Drag the pink ends to use only part of the video'
+            : `Using ${Core.formatTime(clip.start, 1)} to ${Core.formatTime(clip.end, 1)}`;
+        if (error) text = `${plural(count)} is too many. The limit is ${Core.MAX_FRAMES.toLocaleString()}.`;
+        else if (kind === 'burst') text = 'Quick shots across one second from here';
+        else if (kind === 'photo') {
+            text = view.z > 1 ? 'Your photo will keep the whole picture'
+                : photos.length ? 'Drag the picture to go frame by frame' : 'Slide to a moment you like, then take the photo';
         }
         $('hint').textContent = text;
         $('hint').classList.toggle('is-error', error);
         $('shutter').disabled = error;
-        $('shutter').setAttribute('aria-label', {
-            photo: 'Take photo', burst: 'Take burst', best: 'Find best shots', interval: 'Take photos at intervals',
-        }[mode]);
+        setShutterLabel(kind === 'photo' ? 'Take photo' : `Get ${plural(count)}`);
+    }
+    function setShutterLabel(text) {
+        $('shutterLabel').textContent = text;
+        $('shutter').setAttribute('aria-label', text);
     }
 
     function updateOptions() {
-        app.classList.toggle('has-range', state.mode === 'best' || state.mode === 'interval');
-        const key = optionKey();
-        const list = key ? [...CHOICES[key]] : [];
-        if (key === 'every' && !list.some(([v]) => v === state.every)) list.push([state.every, `${state.every} sec`]);
-        $('options').classList.toggle('is-empty', !key);
-        $('options').replaceChildren(...list.map(([value, text]) => {
+        const [kind] = job();
+        app.classList.toggle('is-many', state.mode === 'many');
+        app.classList.toggle('has-range', kind === 'best' || kind === 'interval');
+        const list = [...PRESETS];
+        if (!list.some(([value]) => value === state.preset)) list.unshift([state.preset, `Every ${state.preset.split(':')[1]} sec`]);
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.textContent = 'Custom';
+        more.addEventListener('click', () => openSettings(true));
+        const box = $('options');
+        box.replaceChildren(...list.map(([value, text]) => {
             const label = document.createElement('label');
             const input = document.createElement('input');
             input.type = 'radio';
             input.name = 'option';
             input.value = value;
-            input.checked = value === state[key];
+            input.checked = value === state.preset;
             const span = document.createElement('span');
             span.textContent = text;
             label.append(input, span);
             return label;
-        }));
-        const box = $('options');
-        const on = box.querySelector(':checked')?.parentElement;
-        if (on) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
+        }), more);
+        const on = box.querySelector(':checked').parentElement;
+        box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
         updateHint();
     }
     $('options').addEventListener('change', (e) => {
-        state[optionKey()] = Number(e.target.value);
+        state.preset = e.target.value;
         remember();
+        app.classList.toggle('has-range', job()[0] !== 'burst');
         updateHint();
         buzz(5);
     });
@@ -449,10 +541,9 @@
         try {
             const saved = JSON.parse(localStorage.getItem(STORE_KEY)) || {};
             const allowed = {
-                mode: (v) => ['photo', 'burst', 'best', 'interval'].includes(v),
-                burst: (v) => CHOICES.burst.some(([n]) => n === v),
-                best: (v) => CHOICES.best.some(([n]) => n === v),
-                every: (v) => v > 0, format: (v) => v in TYPES,
+                mode: (v) => v === 'photo' || v === 'many',
+                preset: (v) => PRESETS.some(([p]) => p === v) || /^interval:\d*\.?\d+$/.test(v) && Number(v.slice(9)) > 0,
+                format: (v) => v in TYPES,
                 size: (v) => [0, 480, 720, 1080].includes(v),
                 quality: (v) => v >= 40 && v <= 100, dedupe: (v) => typeof v === 'boolean',
             };
@@ -468,30 +559,35 @@
         document.querySelector(`[name="format"][value="${state.format}"]`).checked = true;
         document.querySelector(`[name="size"][value="${state.size}"]`).checked = true;
         $('quality').value = state.quality;
-        $('every').value = state.every;
         $('dedupe').checked = state.dedupe;
     }
     function showSettings() {
-        $('settingsLabel').textContent = `${state.format === 'webp' ? 'WebP' : state.format.toUpperCase()} ${state.size ? `${state.size}p` : 'full size'}`;
         $('qualityOut').textContent = state.quality;
         $('qualityRow').hidden = state.format === 'png';
     }
-    $('settings').addEventListener('input', () => {
+    $('settings').addEventListener('input', (e) => {
         const data = new FormData($('settings'));
         state.format = data.get('format');
         state.size = Number(data.get('size'));
         state.quality = Number($('quality').value);
-        state.every = Math.max(0, Number($('every').value));
+        if (e.target === $('every') && $('every').value > 0) {
+            state.preset = `interval:${Number($('every').value)}`;
+            state.mode = 'many';
+            document.querySelector('[name="mode"][value="many"]').checked = true;
+        }
         state.dedupe = $('dedupe').checked;
         remember();
         showSettings();
     });
-    $('settingsBtn').addEventListener('click', () => {
+    function openSettings(toInterval) {
+        const [kind, value] = state.preset.split(':');
         video.pause();
-        $('every').value = state.every;
+        $('every').value = kind === 'interval' ? value : '';
         $('sheet').showModal();
+        if (toInterval === true) $('every').focus();
         pushLayer(() => { closeDialog($('sheet')); updateOptions(); });
-    });
+    }
+    $('settingsBtn').addEventListener('click', openSettings);
     $('settings').addEventListener('submit', (e) => { e.preventDefault(); goBack(); });
     draggable($('grab'), {
         start() {},
@@ -559,10 +655,11 @@
     }
 
     async function takeMany() {
-        const job = run = new AbortController();
-        const { signal } = job;
+        run = new AbortController();
+        const { signal } = run;
         const { url } = clip;
-        const { mode, dedupe } = state;
+        const { dedupe } = state;
+        const [kind, wantedCount] = job();
         const cores = Math.floor((navigator.hardwareConcurrency || 2) / 2);
         const lanes = Math.max(1, Math.min(touch.matches ? 2 : 4, cores));
         let times = Core.sampleTimes(plan());
@@ -575,7 +672,7 @@
         video.pause();
         closeToast();
         app.classList.add('is-running');
-        $('shutter').setAttribute('aria-label', 'Stop');
+        setShutterLabel('Stop');
         $('hint').setAttribute('aria-live', 'off');
         setProgress(0, 'Starting');
         shutterAperture.to(0.2, 250);
@@ -583,7 +680,7 @@
         // Keeps the phone from locking, which would freeze the run.
         const lock = await navigator.wakeLock?.request('screen').catch(() => null);
         try {
-            if (mode === 'best') {
+            if (kind === 'best') {
                 const looks = [];
                 await Decoder.visit({
                     url, times, signal, lanes, createReader: Decoder.createMeter,
@@ -592,7 +689,7 @@
                         setProgress((i + 1) / times.length * 0.7, `Looking at ${i + 1} of ${times.length} moments`);
                     },
                 });
-                times = Core.pickBest(looks, state.best).map((look) => look.time);
+                times = Core.pickBest(looks, wantedCount).map((look) => look.time);
                 if (!times.length) throw new Error('No readable frames in that range. Try another part of the video.');
                 base = 0.7;
             }
@@ -601,7 +698,7 @@
                 url, times, signal, lanes, createReader: () => Decoder.createCapturer(output()),
                 onFrame(i, shot) {
                     if (!shot) failed++;
-                    else if (mode === 'interval' && dedupe && last && Core.difference(last, shot.signature) < Core.LOOKALIKE) skipped++;
+                    else if (kind === 'interval' && dedupe && last && Core.difference(last, shot.signature) < Core.LOOKALIKE) skipped++;
                     else {
                         last = shot.signature;
                         if (addPhoto(shot, times[i])) added++;
@@ -625,8 +722,9 @@
         let message = signal.aborted ? `Stopped. Kept ${plural(added)}.` : added ? `Added ${plural(added)}.` : 'You already have those photos.';
         if (skipped) message += ` Skipped ${skipped} look-alike${skipped === 1 ? '' : 's'}.`;
         if (failed) message += ` ${failed} couldn’t be read.`;
-        if (added && !docked.matches) toast(message, 'View', openRoll);
-        else toast(message);
+        // Go straight to the result, unless it is already in view or the user has left.
+        if (added && !signal.aborted && !app.hidden) openRoll();
+        if (!app.hidden) toast(message);
     }
 
     $('shutter').addEventListener('click', () => {
@@ -648,7 +746,7 @@
         if (photos.some(same)) return null;
         const photo = {
             ...shot, time, order, ext, selected: false,
-            name: Core.frameName(clip.file.name, time, ext), thumbUrl: URL.createObjectURL(shot.thumb),
+            name: Core.frameName(clip.file.name, time, ext), thumbUrl: URL.createObjectURL(shot.thumb), url: URL.createObjectURL(shot.blob), saved: false,
         };
         const label = Core.formatTime(time);
         const img = new Image();
@@ -687,7 +785,8 @@
         toast(`Deleted ${plural(list.length)}.`, 'Undo', () => {
             list.forEach(insertPhoto);
             updateRoll();
-        }, () => list.forEach((p) => URL.revokeObjectURL(p.thumbUrl)));
+            if (gallery) refreshViewer(gallery.index);
+        }, () => list.forEach((p) => { URL.revokeObjectURL(p.thumbUrl); URL.revokeObjectURL(p.url); }));
     }
 
     const chosen = () => photos.filter((p) => p.selected);
@@ -797,6 +896,7 @@
         const files = list.map((p, i) => new File([p.blob], names[i], { type: p.blob.type }));
         try {
             await navigator.share({ files });
+            list.forEach((p) => { p.saved = true; });
         } catch (error) {
             if (error.name === 'AbortError') return;
             toast(list.length > 10 ? 'Too many to share at once. Select 10 or fewer.' : 'Sharing didn’t work. Use Save instead.');
@@ -804,6 +904,7 @@
     }
 
     async function save(list) {
+        list.forEach((p) => { p.saved = true; });
         if (list.length === 1) return download(list[0].blob, list[0].name);
         const names = Core.uniqueNames(list.map((p) => p.name));
         zipping = true;
@@ -821,115 +922,76 @@
         updateRoll();
     }
 
+    addEventListener('beforeunload', (e) => { if (photos.some((p) => !p.saved)) e.preventDefault(); });
+
     const target = () => (selecting ? chosen() : [...photos]);
     $('saveBtn').addEventListener('click', () => save(target()));
     $('shareBtn').addEventListener('click', () => share(target()));
     $('deleteBtn').addEventListener('click', () => removePhotos(target()));
 
-    /* ---------- Viewer ---------- */
+    /* ---------- Viewer (LightGallery) ---------- */
 
-    const pager = $('pager');
-    const track = $('track');
-    const slots = Array.from(track.querySelectorAll('img'));
+    let gallery = null;
     let shown = null;
-    let sliding = false;
-    let urls = new Map();
 
-    function render() {
-        const at = photos.indexOf(shown);
-        const next = new Map();
-        slots.forEach((img, i) => {
-            const photo = photos[at + i - 1];
-            if (!photo) return img.removeAttribute('src');
-            const url = urls.get(photo) || URL.createObjectURL(photo.blob);
-            next.set(photo, url);
-            if (img.src !== url) img.src = url;
-            img.alt = i === 1 ? `Photo at ${Core.formatTime(photo.time)}` : '';
-        });
-        for (const [photo, url] of urls) if (!next.has(photo)) URL.revokeObjectURL(url);
-        urls = next;
-        track.style.transform = '';
-        setZoom(false);
-        $('viewerPrev').disabled = at <= 0;
-        $('viewerNext').disabled = at >= photos.length - 1;
-        const kb = Math.max(1, Math.round(shown.blob.size / 1024));
-        $('viewerInfo').textContent = `${at + 1} of ${photos.length}`;
-        $('viewerInfo').title = `${shown.width} × ${shown.height}, ${kb.toLocaleString()} KB`;
-        document.querySelector('[data-do="jump"]').disabled = shown.order !== clip.order;
-    }
+    const slides = () => photos.map((p) => ({
+        src: p.url, thumb: p.thumbUrl, downloadUrl: p.url, download: p.name, alt: `Photo at ${Core.formatTime(p.time)}`,
+    }));
 
     function openViewer(photo) {
+        const host = $('gallery');
+        closeToast();
         shown = photo;
-        render();
-        $('viewer').showModal();
-        pager.tabIndex = -1;
-        pager.focus({ preventScroll: true });
+        gallery = lightGallery(host, {
+            dynamic: true,
+            dynamicEl: slides(),
+            plugins: [lgZoom],
+            showZoomInOutIcons: true,
+            actualSize: false,
+            loop: false,
+            speed: 300,
+            zoomFromOrigin: false,
+            closeOnTap: false,
+            defaultCaptionHeight: 78, // room for the action bar
+            mobileSettings: { controls: false, showCloseIcon: true, download: true, showGestureButtons: true },
+        });
+        const instance = gallery;
+        const listeners = new AbortController();
+        const { signal } = listeners;
+        host.addEventListener('lgAfterSlide', (e) => showSlide(e.detail.index), { signal });
+        // Closing can start here (X, Esc, swipe down) or from the phone's Back button.
+        host.addEventListener('lgBeforeClose', () => { if (gallery) goBack(); }, { signal });
+        host.addEventListener('lgAfterClose', () => {
+            listeners.abort();
+            document.body.append($('viewerActions'));
+            $('viewerActions').hidden = true;
+            setTimeout(() => instance.destroy());
+        }, { signal });
+        instance.openGallery(photos.indexOf(photo));
+        instance.outer.get().append($('viewerActions'));
+        instance.outer.get().querySelector('.lg-download')?.addEventListener('click', () => { shown.saved = true; });
+        $('viewerActions').hidden = false;
+        showSlide(photos.indexOf(photo));
         pushLayer(() => {
-            closeDialog($('viewer'));
-            for (const url of urls.values()) URL.revokeObjectURL(url);
-            urls = new Map();
-            slots.forEach((img) => img.removeAttribute('src'));
-            shown?.button.focus({ preventScroll: true });
-            shown?.node.scrollIntoView({ block: 'nearest' });
+            const button = shown?.button;
+            gallery = null;
             shown = null;
+            if (instance.lgOpened) instance.closeGallery();
+            button?.focus({ preventScroll: true });
+            button?.scrollIntoView({ block: 'nearest' });
         });
     }
 
-    async function slide(by, from = 0) {
-        const next = photos[photos.indexOf(shown) + by];
-        if (sliding) return;
-        sliding = true;
-        const to = next ? -by * pager.clientWidth : 0;
-        if (!calm.matches) {
-            await track.animate(
-                [{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }],
-                { duration: 220, easing: 'cubic-bezier(.2, .8, .2, 1)' },
-            ).finished;
-        }
-        sliding = false;
-        if (!shown) return;
-        if (next) shown = next;
-        render();
+    function showSlide(index) {
+        if (!gallery || !photos[index]) return;
+        shown = photos[index];
+        document.querySelector('[data-do="jump"]').disabled = shown.order !== clip.order;
     }
-
-    function setZoom(on) {
-        pager.classList.toggle('is-zoomed', on);
-        $('zoomBtn').setAttribute('aria-pressed', on);
-        if (on) pager.scrollTo((pager.scrollWidth - pager.clientWidth) / 2, (pager.scrollHeight - pager.clientHeight) / 2);
+    /** Redraws after photos change. keep: index, before the change, of the slide to stay on. */
+    function refreshViewer(keep) {
+        gallery.updateSlides(slides(), keep);
+        showSlide(gallery.index);
     }
-    const toggleZoom = () => setZoom(!pager.classList.contains('is-zoomed'));
-
-    let lastTap = 0;
-    draggable(pager, {
-        start(e) { if (sliding || (pager.classList.contains('is-zoomed') && e.pointerType !== 'touch' && e.target === pager)) return false; },
-        move(e, dx, dy) {
-            if (pager.classList.contains('is-zoomed')) return;
-            track.style.transform = Math.abs(dx) > Math.abs(dy) ? `translateX(${dx}px)` : `translateY(${Math.max(0, dy)}px)`;
-        },
-        end(e, { dx, dy, moved, ms }) {
-            if (!moved && e.type === 'pointerup') {
-                if (e.timeStamp - lastTap < 320) { lastTap = 0; toggleZoom(); } else lastTap = e.timeStamp;
-                return;
-            }
-            if (pager.classList.contains('is-zoomed')) return;
-            track.style.transform = '';
-            const quick = ms < 250;
-            if (Math.abs(dx) > Math.abs(dy)) {
-                const far = Math.abs(dx) > (quick ? 30 : pager.clientWidth * 0.3);
-                slide(far ? -Math.sign(dx) : 0, dx);
-            } else if (dy > (quick ? 50 : 120)) goBack();
-        },
-    });
-    $('zoomBtn').addEventListener('click', toggleZoom);
-    $('viewerPrev').addEventListener('click', () => slide(-1));
-    $('viewerNext').addEventListener('click', () => slide(1));
-    $('viewerClose').addEventListener('click', goBack);
-    $('viewer').addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowLeft') slide(-1);
-        else if (e.key === 'ArrowRight') slide(1);
-        else return;
-        e.preventDefault();
-    });
 
     async function toPng(blob) {
         if (blob.type === 'image/png') return blob;
@@ -945,7 +1007,6 @@
 
     const viewerActions = {
         share: () => share([shown]),
-        save: () => save([shown]),
         async copy() {
             try {
                 // Passing the promise keeps Safari's user-gesture check satisfied.
@@ -956,28 +1017,28 @@
         jump() {
             scrub(shown.time);
             goBack();
-            // The roll, if open, is one layer further down.
-            if (!docked.matches) addEventListener('popstate', () => goBack(), { once: true });
+            // The photo list, if open, is one layer further down.
+            if ($('roll').classList.contains('is-open')) addEventListener('popstate', () => goBack(), { once: true });
         },
         delete() {
             const photo = shown;
             const at = photos.indexOf(photo);
             const next = photos[at + 1] || photos[at - 1];
             removePhotos([photo]);
-            shown = next || null;
-            if (next) render();
-            else goBack();
+            if (!next) return goBack();
+            shown = next;
+            refreshViewer(at + (photos[at] === next ? 1 : -1));
         },
     };
-    document.querySelector('.viewer-actions').addEventListener('click', (e) => {
+    $('viewerActions').addEventListener('click', (e) => {
         const button = e.target.closest('[data-do]');
-        if (button && shown && !sliding) viewerActions[button.dataset.do]();
+        if (button && shown) viewerActions[button.dataset.do]();
     });
 
     /* ---------- Keyboard ---------- */
 
     addEventListener('keydown', (e) => {
-        if (!clip || layers.length || run || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (app.hidden || layers.length > 1 || run || e.ctrlKey || e.metaKey || e.altKey) return;
         const on = e.target;
         const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
         if (on.matches('input, [role="slider"]')) return;
@@ -987,6 +1048,10 @@
             Enter: () => $('shutter').click(),
             ArrowLeft: () => step(e.shiftKey ? -1 : -FRAME),
             ArrowRight: () => step(e.shiftKey ? 1 : FRAME),
+            '+': () => setView(view.z * 1.5),
+            '=': () => setView(view.z * 1.5),
+            '-': () => setView(view.z / 1.5),
+            0: () => setView(1),
         }[key];
         if (!action) return;
         e.preventDefault();

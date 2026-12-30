@@ -1,27 +1,24 @@
-# Video Frame Extractor
+# Framecatcher
 
-A camera for your videos. Slide to a moment, tap the shutter, keep the photo.
+Catch great photos from any video, right in your browser: https://framecatcher.vercel.app
 
-Everything happens in your browser. The page's Content Security Policy blocks it from sending anything out, so a video cannot be uploaded.
+The page's Content Security Policy blocks it from sending anything out, so a video cannot be uploaded.
 
 ## Use it
 
-Open `index.html`, or host the folder anywhere over HTTPS (GitHub Pages works) to install it on a phone and use it offline. There is nothing to build.
+1. Choose a video, or drop one on the page.
+2. Slide to a moment you like and tap **Take photo**.
+3. Open **My photos** to view, share or save them.
 
-| Mode | What the shutter does |
-| --- | --- |
-| Photo | Takes the frame you are looking at |
-| Burst | Takes 5 to 30 photos across one second |
-| Best shots | Checks the range and keeps the sharpest, most varied frames |
-| Interval | Takes a photo every 0.1 to 30 seconds, or any gap you set |
+Want a set? Switch to **Many photos** and pick one: the 6, 12 or 24 best frames, one every few seconds, or a quick burst. Drag the pink ends of the strip to use only part of the video.
 
-- Drag the strip to move through the video, or drag the picture to go frame by frame. Tap the picture to play.
-- In Best shots and Interval, drag the pink handles to set the range.
-- Tap the shutter again during a run to stop. Photos already taken are kept.
-- Photos collect in the roll, across several videos if you like. Hold one to select, swipe to browse, then share or save. Several photos save as one ZIP.
-- Photo settings: JPG, PNG or WebP, size and quality.
+- **New video** goes back to the start. Your photos and the open video are kept.
+- Zoom with the + and − buttons, a pinch or the mouse wheel. Zoom is for looking closer; photos keep the whole picture.
+- Drag the picture to go frame by frame, or tap it to play.
+- Hold a photo in the list to select several. Several photos save as one ZIP.
+- On a phone, add the page to your home screen to use it like an app, even offline.
 
-Keyboard: Space plays, arrow keys step a frame (a second with Shift), Enter takes a photo.
+Keyboard: Space plays, arrow keys step a frame (a second with Shift), Enter takes the photo, + and − zoom, 0 resets the zoom.
 
 ## Limits
 
@@ -32,13 +29,18 @@ Keyboard: Space plays, arrow keys step a frame (a second with Shift), Enter take
 
 ## Code
 
+There is nothing to build: open `index.html`, or host the folder anywhere.
+
 | File | Contents |
 | --- | --- |
-| `assets/core.js` | Sampling, best-shot choice, file names, ZIP writer. No DOM. |
+| `assets/core.js` | Sampling, best-frame choice, file names, ZIP writer. No DOM. |
 | `assets/decoder.js` | Seeking, capturing and rating frames with off-screen video elements |
 | `assets/aperture.js` | The animated iris |
 | `assets/script.js` | Interface |
 | `sw.js`, `manifest.webmanifest` | Install and offline support |
 | `tests/` | Unit tests for `core.js`. Run `node --test` |
 
-Plain HTML, CSS and JavaScript with no dependencies. The Gabarito font is bundled under the SIL Open Font License (`assets/fonts/OFL.txt`).
+## Third-party
+
+- [lightGallery](https://www.lightgalleryjs.com) 3.0.0, GPL-3.0 or commercial licence (`assets/lightgallery/LICENSE`)
+- Gabarito font, SIL Open Font License (`assets/fonts/OFL.txt`)
