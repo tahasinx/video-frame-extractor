@@ -1,32 +1,47 @@
 # Video Frame Extractor
 
-A modern, mobile-friendly web app to extract frames from a video file and view them as images in a gallery.
+Pull still images from a video in your browser. Nothing is uploaded: the page's Content Security Policy blocks all outgoing requests.
+
+## Use it
+
+Open `index.html`. There is nothing to install or build.
+
+1. Drop a video anywhere on the page, or choose one.
+2. Drag the yellow handles, or type times such as `1:23.5`, to set the range.
+3. Choose how many frames to take: per second, seconds apart, or a total. Yellow ticks on the timeline show where each frame will come from.
+4. Extract, then download all the frames or only the ones you select. Several frames download as one ZIP.
+
+**Save this frame** takes a single still at the current time.
 
 ## Features
-- **Upload by drag-and-drop or browse:** Easily add a video file by dragging it onto the app or clicking the "browse" link.
-- **No server upload:** All processing is local in your browser.
-- **Optional start/end times:** Extract frames from a specific segment, or leave blank to use the full video.
-- **Extracts at 5 frames per second.**
-- **Responsive gallery:** View extracted frames in a grid, with lightbox zoom and download options.
-- **Modern, accessible UI:** Uses the Inter font for a clean look, with clear feedback and error messages.
-- **Mobile-friendly:** Controls and gallery adapt for touch and small screens.
-- **Analysis overlay:** Shows an "Analyzing..." spinner overlay while extracting frames.
-- **Stop button:** Cancel analysis and reset the form at any time.
 
-## How to Use
-1. Open `index.html` in your web browser.
-2. Drag and drop a video file onto the upload area, or click "browse" to select a file (supported formats: mp4, webm, etc.).
-3. (Optional) Enter start and end times (in seconds) to select a segment of the video.
-4. Click the **Analyze Video** button.
-5. While analyzing, you can click **Stop** to cancel and reset.
-6. Extracted frames will appear in a gallery below. Click any frame to view it larger or download it.
+- JPG, PNG or WebP, at original size, 1080p, 720p or 480p
+- Skips near-identical frames, which suits slides and screen recordings
+- Stop at any time and keep the frames already extracted
+- Viewer with actual size, copy, download and select
+- Handles recordings with no stored length, such as those made with MediaRecorder
+- Remembers your settings, follows light or dark mode, works on phones and by keyboard
 
-## Tech Stack
-- HTML, CSS (with [Inter](https://fonts.google.com/specimen/Inter) font), JavaScript (Vanilla)
-- [LightGallery](https://www.lightgalleryjs.com/) for the image gallery and zoom functionality
+| Key | Action |
+| --- | --- |
+| Space | Play or pause |
+| Left, Right | Move 1/30 second (with Shift, 1 second) |
+| I, O | Set the start or end to the current time |
+| S | Save this frame |
+| Shift + click a checkbox | Select a run of frames |
 
-## Notes
-- All processing is done in the browser; no video data is uploaded to a server.
-- Works best in modern browsers with good video format support.
-- Designed for both desktop and mobile use.
+## Limits
 
+- Opens whatever your browser can play. MP4 (H.264) and WebM are the safest choices.
+- Up to 5,000 frames per run, and 4 GB per ZIP.
+
+## Code
+
+| File | Contents |
+| --- | --- |
+| `assets/core.js` | Time parsing, sampling, file names, ZIP writer. No DOM. |
+| `assets/decoder.js` | Loading, seeking and capturing with off-screen video elements |
+| `assets/script.js` | Interface |
+| `tests/` | Unit tests for `core.js`. Run `node --test` |
+
+Plain HTML, CSS and JavaScript with no dependencies. The Archivo font is bundled under the SIL Open Font License (`assets/fonts/OFL.txt`).

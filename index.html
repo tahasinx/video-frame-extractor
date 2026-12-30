@@ -1,46 +1,159 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="X-UA-Compatible" content="ie=edge" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Blocks every outgoing request, so the page cannot upload a video. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; font-src 'self' file:; img-src 'self' file: blob: data:; media-src blob:; base-uri 'none'; form-action 'none'">
   <title>Video Frame Extractor</title>
+  <meta name="description" content="Pull still images from a video in your browser. Nothing is uploaded.">
+  <meta name="color-scheme" content="light dark">
   <link rel="icon" href="assets/icon.svg">
-  <link href="https://cdn.jsdelivr.net/npm/lightgallery@2.7.1/css/lightgallery-bundle.min.css" rel="stylesheet" />
   <link rel="stylesheet" href="assets/style.css">
 </head>
-
 <body>
 
-  <h2>Video Frame Extractor</h2>
-  <div id="dropArea" class="drop-area">
-    <p>Drag & drop a video file here, or <label for="videoInput" class="upload-label">browse</label> to select</p>
-    <input type="file" id="videoInput" accept="video/*" style="display:none;">
-  </div>
-  <div id="uploadFeedback" class="upload-feedback"></div>
-  <div class="controls">
-    <label>Start (s): <input type="number" id="startTime" placeholder="0" min="0"></label>
-    <label>End (s): <input type="number" id="endTime" placeholder="leave blank" min="0"></label>
-    <button id="analyzeBtn">Analyze Video</button>
-  </div>
-  <div id="inputFeedback" class="input-feedback"></div>
-  <div id="analyzingOverlay" class="analyzing-overlay" style="display:none;">
-    <div class="analyzing-content">
-      <div class="spinner"></div>
-      <span>Analyzing...</span>
-      <button id="stopBtn" class="stop-btn">Stop</button>
+  <header class="bar">
+    <h1>Video Frame Extractor</h1>
+    <p class="bar-note" id="privacyNote">Your video stays on this device</p>
+    <div class="bar-file" id="fileInfo" hidden>
+      <span id="fileName" class="file-name"></span>
+      <span id="fileMeta" class="file-meta"></span>
+      <button type="button" class="btn" id="changeBtn">Change video</button>
     </div>
-  </div>
+  </header>
 
-  <div id="frames" class="gallery"></div>
+  <main>
+    <p id="notice" class="notice" role="alert" hidden></p>
+    <input type="file" id="videoInput" accept="video/*,.mkv,.mov,.m4v" class="visually-hidden" tabindex="-1" aria-label="Video file">
 
-  <video id="video" crossorigin="anonymous"></video>
-  <canvas id="canvas"></canvas>
+    <section id="empty" class="empty">
+      <div class="film">
+        <div class="film-gate">
+          <h2>Drop a video to pull stills from it</h2>
+          <button type="button" class="btn btn-primary" id="chooseBtn">Choose video</button>
+          <p>MP4, WebM, MOV and anything else your browser can play</p>
+        </div>
+      </div>
+    </section>
 
-  <script src="https://cdn.jsdelivr.net/npm/lightgallery@2.7.1/lightgallery.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/lightgallery@2.7.1/plugins/zoom/lg-zoom.umd.min.js"></script>
+    <div id="workspace" class="workspace" hidden>
+      <section class="viewer" aria-label="Preview">
+        <video id="video" playsinline preload="auto"></video>
+        <div class="transport">
+          <button type="button" class="btn" id="playBtn">Play</button>
+          <button type="button" class="btn" id="muteBtn" aria-pressed="false">Mute</button>
+          <span class="clock"><span id="now">0:00.00</span> of <span id="total">0:00.00</span></span>
+          <button type="button" class="btn" id="grabBtn">Save this frame</button>
+        </div>
+      </section>
+
+      <section class="timeline" aria-label="Timeline">
+        <div class="strip" id="strip">
+          <canvas id="stripThumbs" class="strip-thumbs"></canvas>
+          <canvas id="stripTicks" class="strip-ticks"></canvas>
+          <div class="shade shade-left"></div>
+          <div class="shade shade-right"></div>
+          <div class="playhead"></div>
+          <div class="handle handle-start" id="handleStart" role="slider" tabindex="0" aria-label="Start of range" aria-valuemin="0"></div>
+          <div class="handle handle-end" id="handleEnd" role="slider" tabindex="0" aria-label="End of range" aria-valuemin="0"></div>
+        </div>
+        <div class="range">
+          <label for="startTime">Start</label>
+          <input type="text" id="startTime" inputmode="text" autocomplete="off" spellcheck="false" aria-describedby="rangeError">
+          <button type="button" class="btn btn-quiet" id="startHere">Use current time</button>
+          <span class="range-gap"></span>
+          <label for="endTime">End</label>
+          <input type="text" id="endTime" inputmode="text" autocomplete="off" spellcheck="false" aria-describedby="rangeError">
+          <button type="button" class="btn btn-quiet" id="endHere">Use current time</button>
+          <button type="button" class="btn btn-quiet" id="resetRange">Use whole video</button>
+        </div>
+        <p id="rangeError" class="field-error" role="alert"></p>
+      </section>
+
+      <form id="settings" class="settings" novalidate>
+        <fieldset id="settingsFields">
+          <legend class="visually-hidden">Frame settings</legend>
+          <div class="field">
+            <label for="amount">Take</label>
+            <div class="joined">
+              <input type="number" id="amount" min="0.01" step="any" inputmode="decimal">
+              <select id="mode" aria-label="How to count frames">
+                <option value="fps">frames per second</option>
+                <option value="interval">seconds between frames</option>
+                <option value="count">frames in total</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="format">Format</label>
+              <select id="format">
+                <option value="jpg">JPG</option>
+                <option value="png">PNG (lossless)</option>
+                <option value="webp">WebP</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="size">Size</label>
+              <select id="size">
+                <option value="0">Original</option>
+                <option value="1080">1080p</option>
+                <option value="720">720p</option>
+                <option value="480">480p</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" id="qualityField">
+            <label for="quality">Quality <output id="qualityOut" for="quality"></output></label>
+            <input type="range" id="quality" min="40" max="100" step="1">
+          </div>
+          <label class="check"><input type="checkbox" id="dedupe"> Skip near-identical frames</label>
+        </fieldset>
+        <p id="summary" class="summary" aria-live="polite"></p>
+        <button type="submit" class="btn btn-primary btn-wide" id="extractBtn">Extract frames</button>
+        <div id="progress" class="progress" hidden>
+          <progress id="progressBar" aria-label="Extraction progress" max="1" value="0"></progress>
+          <div class="progress-row">
+            <span id="progressText"></span>
+            <button type="button" class="btn" id="stopBtn">Stop</button>
+          </div>
+        </div>
+      </form>
+
+      <section id="results" class="results" aria-label="Frames" hidden>
+        <div class="results-bar">
+          <h2 id="resultsTitle"></h2>
+          <button type="button" class="btn" id="selectAllBtn">Select all</button>
+          <button type="button" class="btn" id="clearBtn">Clear frames</button>
+          <button type="button" class="btn btn-primary" id="downloadBtn"></button>
+        </div>
+        <ul id="frames" class="frames"></ul>
+      </section>
+    </div>
+    <p id="status" class="visually-hidden" role="status"></p>
+  </main>
+
+  <div id="dropCover" class="drop-cover" hidden><p>Drop to open this video</p></div>
+
+  <dialog id="lightbox" class="lightbox" aria-label="Frame viewer">
+    <div class="lightbox-bar">
+      <span id="lbTitle"></span>
+      <button type="button" class="btn" id="lbSelect" aria-pressed="false">Select</button>
+      <button type="button" class="btn" id="lbZoom" aria-pressed="false">Actual size</button>
+      <button type="button" class="btn" id="lbCopy">Copy</button>
+      <button type="button" class="btn" id="lbDownload">Download</button>
+      <button type="button" class="btn" id="lbClose">Close</button>
+    </div>
+    <div class="lightbox-stage" id="lbStage" tabindex="-1"><img id="lbImage" alt=""></div>
+    <div class="lightbox-nav">
+      <button type="button" class="btn" id="lbPrev">Previous</button>
+      <button type="button" class="btn" id="lbNext">Next</button>
+    </div>
+  </dialog>
+
+  <script src="assets/core.js"></script>
+  <script src="assets/decoder.js"></script>
   <script src="assets/script.js"></script>
-
 </body>
-
 </html>
